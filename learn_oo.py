@@ -265,20 +265,31 @@ components.html(
 
     function speakCurrentText() {
         const text = doc.getElementById("current-practice-text")?.textContent.trim();
-        if (!text || !app.speechSynthesis) return;
+        const status = doc.getElementById("pronunciation-status");
+        if (!text || !status) return;
 
         const synth = app.speechSynthesis;
+        if (!synth) {
+            status.textContent = "当前浏览器不支持朗读";
+            return;
+        }
+
+        status.textContent = "准备朗读…";
         if (synth.speaking || synth.pending) synth.cancel();
-        currentUtterance = new app.SpeechSynthesisUtterance(text);
-        currentUtterance.lang = "zh-CN";
-        currentUtterance.rate = 0.5;
-        currentUtterance.onstart = () => console.info("朗读开始");
-        currentUtterance.onerror = (event) => {
-            if (event.error !== "canceled" && event.error !== "interrupted") {
-                console.warn("朗读失败", event.error);
-            }
+        const utterance = new app.SpeechSynthesisUtterance(text);
+        currentUtterance = utterance;
+        utterance.lang = "zh-CN";
+        utterance.rate = 0.5;
+        utterance.onstart = () => {
+            if (currentUtterance === utterance) status.textContent = "正在朗读…";
         };
-        synth.speak(currentUtterance);
+        utterance.onend = () => {
+            if (currentUtterance === utterance) status.textContent = "朗读完成";
+        };
+        utterance.onerror = () => {
+            if (currentUtterance === utterance) status.textContent = "朗读失败，请重试";
+        };
+        synth.speak(utterance);
     }
 
     doc.addEventListener("click", (event) => {
@@ -342,6 +353,7 @@ with display_container:
                 display: flex;
                 justify-content: center;
                 align-items: center;
+                position: relative;
                 height: 300px;
                 background-color: #f0f2f6;
                 border-radius: 10px;
@@ -354,6 +366,8 @@ with display_container:
                     color: #1f1f1f;
                     text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
                 ">{escape(st.session_state.current_text)}</p>
+                <output id="pronunciation-status" role="status"
+                    style="position: absolute; bottom: 10px; color: #555; font-size: 14px;"></output>
             </div>
             """,
             unsafe_allow_html=True
