@@ -70,7 +70,7 @@ PRACTICE_WORDS = """
 
 
 @st.cache_data
-def build_word_pools(characters, dictionary):
+def build_word_pool(characters, dictionary):
     known_chars = set(characters)
     common = dict.fromkeys(
         word for word in PRACTICE_WORDS
@@ -81,13 +81,13 @@ def build_word_pools(characters, dictionary):
         if len(entry["word"]) >= 2 and set(entry["word"]) <= known_chars
     )
     complete.update(common)
-    return list(common), list(complete)
+    return list(complete)
 
 
 # 加载数据
 text_list = load_data()
 words_data = load_words()
-practice_words, all_words = build_word_pools(text_list, words_data)
+all_words = build_word_pool(text_list, words_data)
 
 if not text_list:
     st.stop()
@@ -118,7 +118,7 @@ else:
     st.error("❌ 未能读取到任何字符")
 
 if all_words:
-    st.caption(f"📚 常用练习词 {len(practice_words)} 个，全部词库 {len(all_words)} 个")
+    st.caption(f"📚 全部词库共 {len(all_words):,} 个词")
 
 # 初始化状态
 if 'current_text' not in st.session_state:
@@ -129,46 +129,54 @@ if 'is_running' not in st.session_state:
     st.session_state.is_running = False
 if 'interval' not in st.session_state:
     st.session_state.interval = 5.0
-if 'display_mode' not in st.session_state:
-    st.session_state.display_mode = "字"
 
-# 显示内容模式：单字 or 词语
+# 独立保留两个模式的范围，切换回来时可以继续练习。
+for range_key in ("character_start", "character_end", "word_limit"):
+    if range_key in st.session_state:
+        st.session_state[range_key] = st.session_state[range_key]
+
 mode_label = st.radio(
-    "显示内容",
-    ["🔤 单字", "📝 词语"],
+    "练习模式",
+    ["认字", "认词"],
     horizontal=True,
     disabled=not all_words,
 )
-st.session_state.display_mode = "字" if mode_label == "🔤 单字" else "词"
+word_mode = mode_label == "认词"
 
-selected_words = all_words
-if st.session_state.display_mode == "词":
-    pool_label = st.radio("词语池", ["常用练习词", "全部词库"], horizontal=True)
-    if pool_label == "常用练习词":
-        selected_words = practice_words
-        st.caption("按站内《四五快读》字表选词，适合日常认读练习。")
-
-
-# 创建两列布局
-col1, col2 = st.columns(2)
-
-with col1:
-    min_index = st.number_input(
-        "起始位置 (从第几个字开始)",
-        min_value=1,
-        max_value=len(text_list),
-        value=1,
-        step=1
+if word_mode:
+    min_index = 1
+    word_limits = [*range(100, len(text_list), 100), len(text_list)]
+    max_index = st.selectbox(
+        "认词范围",
+        word_limits,
+        format_func=lambda limit: (
+            f"全部 {limit} 字" if limit == len(text_list) else f"前 {limit} 字"
+        ),
+        key="word_limit",
+        help="从字表第 1 个字开始累计。词语中的每个字都必须出现在所选范围内。",
     )
+else:
+    col1, col2 = st.columns(2)
 
-with col2:
-    max_index = st.number_input(
-        "结束位置 (到第几个字结束)",
-        min_value=1,
-        max_value=len(text_list),
-        value=min(100, len(text_list)),
-        step=1
-    )
+    with col1:
+        min_index = st.number_input(
+            "起始位置 (从第几个字开始)",
+            min_value=1,
+            max_value=len(text_list),
+            value=1,
+            step=1,
+            key="character_start",
+        )
+
+    with col2:
+        max_index = st.number_input(
+            "结束位置 (到第几个字结束)",
+            min_value=1,
+            max_value=len(text_list),
+            value=min(100, len(text_list)),
+            step=1,
+            key="character_end",
+        )
 
 # 显示间隔设置
 interval = st.slider("显示间隔 (秒)", min_value=1.0, max_value=10.0, value=5.0, step=0.5)
@@ -185,23 +193,23 @@ if max_index > len(text_list):
 
 
 range_chars = text_list[min_index - 1:max_index]
-if st.session_state.display_mode == "字":
+if not word_mode:
     valid_pool = range_chars
 else:
     # 有些字在字表中出现多次，范围内有任意一次就可以使用。
     allowed_chars = set(range_chars)
-    valid_pool = [word for word in selected_words if set(word) <= allowed_chars]
+    valid_pool = [word for word in all_words if set(word) <= allowed_chars]
 
 if st.session_state.current_text not in valid_pool:
     st.session_state.current_text = ""
 
 # 显示当前范围的预览
-if st.session_state.display_mode == "字":
+if not word_mode:
     st.info(f"将从第 {min_index} 个字到第 {max_index} 个字中随机选择显示 (共 {max_index - min_index + 1} 个字)")
 else:
-    st.info(f"将从第 {min_index} 个字到第 {max_index} 个字的范围内，随机选择只由这些字组成的词语 (共找到 {len(valid_pool)} 个词)")
+    st.info(f"字表前 {max_index} 字可以组成 {len(valid_pool):,} 个词，将从这些词中随机抽取。")
     if not valid_pool:
-        st.warning("⚠️ 当前范围内的字还不能组成任何词语，请扩大范围（建议至少到第20个字以上）")
+        st.warning("⚠️ 当前范围内的字还不能组成任何词语，请选更大的范围")
 
 if valid_pool:
     preview_count = min(5, len(valid_pool))
@@ -210,14 +218,14 @@ if valid_pool:
         preview_text += "..."
     st.write(f"预览: {preview_text}")
 
-if st.session_state.display_mode == "词" and valid_pool:
+if word_mode and valid_pool:
     with st.expander(f"查看当前词语池（{len(valid_pool)} 词）"):
         pool_table = pd.DataFrame({"词语": valid_pool})
         st.dataframe(pool_table, hide_index=True, height=280)
         st.download_button(
             "下载词语池 CSV",
             pool_table.to_csv(index=False).encode("utf-8-sig"),
-            file_name="词语池.csv",
+            file_name=f"认词练习_前{max_index}字.csv",
             mime="text/csv",
         )
 
@@ -404,8 +412,8 @@ else:
 # 添加说明
 with st.expander("使用说明"):
     st.write("""
-    1. **显示内容**: 选择"🔤 单字"随机显示单个汉字，或"📝 词语"随机显示由已学汉字组成的词语
-    2. **设置范围**: 输入你想要显示的字符范围（从第几个到第几个）；词语模式下可以选择常用练习词或全部词库，词语中的每个字都必须出现在所选范围内
+    1. **认字**：输入起始和结束位置，从这个范围随机抽字。
+    2. **认词**：选择字表前 100 字、前 200 字等累计范围。词库中每个字都在这个范围内的词都会纳入练习。
     3. **调整间隔**: 使用滑块设置每次显示的时间间隔
     4. **开始显示**: 点击"开始显示"按钮开始自动随机显示
     5. **暂停**: 点击"暂停"按钮停止自动显示
