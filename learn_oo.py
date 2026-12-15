@@ -1,4 +1,5 @@
 from html import escape
+from pathlib import Path
 import json
 import pandas as pd
 import streamlit as st
@@ -7,42 +8,34 @@ import time
 import random
 
 # 设置页面配置
-st.set_page_config(page_title="汉字随机显示器", layout="centered")
+st.set_page_config(
+    page_title="Chinese Reading Practice"
+    if st.session_state.get("ui_language") == "English"
+    else "汉字随机显示器",
+    layout="centered",
+)
 
-# 读取CSV文件
+language = st.radio(
+    "语言 / Language",
+    ["中文", "English"],
+    horizontal=True,
+    key="ui_language",
+)
+
+
+def tr(chinese, english):
+    return english if language == "English" else chinese
+
 @st.cache_data
 def load_data():
-    try:
-        df = pd.read_csv('fast45.csv', header=None)
-        df = df.dropna()
+    grid = pd.read_csv(Path(__file__).with_name("fast45.csv"), header=None).dropna()
+    return [str(character) for row in grid.itertuples(index=False, name=None) for character in row]
 
-        # 创建一个空列表来存储结果
-        text_list = []
-        # 遍历CSV文件的行，步长为2（即奇数行是字，偶数行是对应的数字）
-        for i in range(0, len(df), 1):
-            characters = df.iloc[i].tolist()     # 获取奇数行的字符
-            for j in characters:
-                if pd.notna(j):  # 确保不是NaN值
-                    text_list.append(str(j))
-        return text_list
-    except FileNotFoundError:
-        st.error("找不到 'fast45.csv' 文件，请确保文件在当前目录中")
-        return []
-    except Exception as e:
-        st.error(f"读取文件时出错: {e}")
-        return []
 
-# 读取词语数据（每个词只由 fast45.csv 中的字组成）
 @st.cache_data
-def load_words():
-    try:
-        with open('words.json', 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return []
-    except Exception as e:
-        st.warning(f"读取词语数据时出错: {e}")
-        return []
+def load_json(filename):
+    return json.loads(Path(__file__).with_name(filename).read_text(encoding="utf-8"))
+
 
 # 按现有字表编写的儿童练习词，按主题排列。
 PRACTICE_WORDS = """
@@ -84,41 +77,36 @@ def build_word_pool(characters, dictionary):
     return list(complete)
 
 
-# 加载数据
-text_list = load_data()
-words_data = load_words()
-all_words = build_word_pool(text_list, words_data)
+st.title(tr("🔤 汉字随机显示器", "🔤 Chinese Reading Practice"))
 
-if not text_list:
+try:
+    text_list = load_data()
+except (OSError, ValueError):
+    st.error(tr("无法读取《四五快读》字表。", "Could not load the character list."))
     st.stop()
 
-# 按首次出现顺序去重的字符列表（用于词语参考表）
-_seen = set()
-ordered_unique_chars = []
-for _ch in text_list:
-    if _ch not in _seen:
-        _seen.add(_ch)
-        ordered_unique_chars.append(_ch)
+if not text_list:
+    st.error(tr("字表没有可练习的汉字。", "The character list is empty."))
+    st.stop()
 
-# 页面标题
-st.title("🔤 汉字随机显示器")
+try:
+    words_data = load_json("words.json")
+except (OSError, ValueError):
+    st.warning(tr("无法读取词库。", "Could not load the word list."))
+    words_data = []
 
-# 显示数据加载信息
-if text_list:
-    st.success(f"✅ 成功读取 {len(text_list)} 个字符")
+try:
+    english_meanings = load_json("english_meanings.json")
+except (OSError, ValueError):
+    st.warning(tr("英文释义暂时无法加载。", "English meanings could not be loaded."))
+    english_meanings = {}
 
-    # 显示前10个字符作为示例
-    if len(text_list) >= 10:
-        sample_chars = "、".join(text_list[:10])
-        st.write(f"📋 前10个字符示例: {sample_chars}...")
-    else:
-        sample_chars = "、".join(text_list)
-        st.write(f"📋 所有字符: {sample_chars}")
-else:
-    st.error("❌ 未能读取到任何字符")
-
-if all_words:
-    st.caption(f"📚 全部词库共 {len(all_words):,} 个词")
+all_words = build_word_pool(text_list, words_data)
+ordered_unique_chars = list(dict.fromkeys(text_list))
+st.caption(tr(
+    f"字表共 {len(text_list):,} 字，词库共 {len(all_words):,} 词。",
+    f"{len(text_list):,} character positions · {len(all_words):,} words",
+))
 
 # 初始化状态
 if 'current_text' not in st.session_state:
@@ -130,37 +118,52 @@ if 'is_running' not in st.session_state:
 if 'interval' not in st.session_state:
     st.session_state.interval = 5.0
 
-# 独立保留两个模式的范围，切换回来时可以继续练习。
-for range_key in ("character_start", "character_end", "word_limit"):
-    if range_key in st.session_state:
-        st.session_state[range_key] = st.session_state[range_key]
+# 切换模式后保留各自的练习设置。
+for setting in ("character_start", "character_end", "word_limit", "show_english_meaning"):
+    if setting in st.session_state:
+        st.session_state[setting] = st.session_state[setting]
 
-mode_label = st.radio(
-    "练习模式",
-    ["认字", "认词"],
+practice_mode = st.radio(
+    tr("练习模式", "Practice mode"),
+    ["character", "word"],
+    format_func=lambda mode: (
+        tr("认字", "Characters") if mode == "character" else tr("认词", "Words")
+    ),
     horizontal=True,
     disabled=not all_words,
+    key="practice_mode",
 )
-word_mode = mode_label == "认词"
+word_mode = practice_mode == "word"
+show_english = False
 
 if word_mode:
     min_index = 1
     word_limits = [*range(100, len(text_list), 100), len(text_list)]
     max_index = st.selectbox(
-        "认词范围",
+        tr("认词范围", "Word practice range"),
         word_limits,
         format_func=lambda limit: (
-            f"全部 {limit} 字" if limit == len(text_list) else f"前 {limit} 字"
+            tr(f"全部 {limit} 字", f"All {limit} characters")
+            if limit == len(text_list)
+            else tr(f"前 {limit} 字", f"First {limit} characters")
         ),
         key="word_limit",
-        help="从字表第 1 个字开始累计。词语中的每个字都必须出现在所选范围内。",
+        help=tr(
+            "从字表第 1 个字开始累计。词语中的每个字都必须出现在所选范围内。",
+            "Start at position 1. Every character in a word must be in the selected range.",
+        ),
+    )
+    show_english = st.checkbox(
+        tr("显示英文释义", "Show English meanings"),
+        value=True,
+        key="show_english_meaning",
     )
 else:
     col1, col2 = st.columns(2)
 
     with col1:
         min_index = st.number_input(
-            "起始位置 (从第几个字开始)",
+            tr("起始位置 (从第几个字开始)", "First character position"),
             min_value=1,
             max_value=len(text_list),
             value=1,
@@ -170,7 +173,7 @@ else:
 
     with col2:
         max_index = st.number_input(
-            "结束位置 (到第几个字结束)",
+            tr("结束位置 (到第几个字结束)", "Last character position"),
             min_value=1,
             max_value=len(text_list),
             value=min(100, len(text_list)),
@@ -179,16 +182,17 @@ else:
         )
 
 # 显示间隔设置
-interval = st.slider("显示间隔 (秒)", min_value=1.0, max_value=10.0, value=5.0, step=0.5)
+interval = st.slider(tr("显示间隔 (秒)", "Display interval (seconds)"),
+                     min_value=1.0, max_value=10.0, value=5.0, step=0.5, key="display_interval")
 st.session_state.interval = interval
 
 # 验证输入范围
 if min_index > max_index:
-    st.error("⚠️ 起始位置不能大于结束位置！")
+    st.error(tr("起始位置不能大于结束位置。", "The first position must be at or before the last."))
     st.stop()
 
 if max_index > len(text_list):
-    st.error(f"⚠️ 结束位置不能大于总字符数 ({len(text_list)})！")
+    st.error(tr(f"结束位置不能超过 {len(text_list)}。", f"The last position cannot exceed {len(text_list)}."))
     st.stop()
 
 
@@ -205,27 +209,37 @@ if st.session_state.current_text not in valid_pool:
 
 # 显示当前范围的预览
 if not word_mode:
-    st.info(f"将从第 {min_index} 个字到第 {max_index} 个字中随机选择显示 (共 {max_index - min_index + 1} 个字)")
+    st.info(tr(
+        f"从第 {min_index} 到第 {max_index} 个字中随机抽取。",
+        f"Practice characters from positions {min_index} to {max_index}.",
+    ))
 else:
-    st.info(f"字表前 {max_index} 字可以组成 {len(valid_pool):,} 个词，将从这些词中随机抽取。")
+    st.info(tr(
+        f"字表前 {max_index} 字可以组成 {len(valid_pool):,} 个词，将从这些词中随机抽取。",
+        f"{len(valid_pool):,} words use only the first {max_index} characters.",
+    ))
     if not valid_pool:
-        st.warning("⚠️ 当前范围内的字还不能组成任何词语，请选更大的范围")
+        st.warning(tr("这一档没有可练习的词，请选更大的范围。", "No words match this range. Choose a larger one."))
 
 if valid_pool:
     preview_count = min(5, len(valid_pool))
     preview_text = "、".join(valid_pool[:preview_count])
     if len(valid_pool) > 5:
         preview_text += "..."
-    st.write(f"预览: {preview_text}")
+    st.write(tr(f"预览：{preview_text}", f"Preview: {preview_text}"))
 
 if word_mode and valid_pool:
-    with st.expander(f"查看当前词语池（{len(valid_pool)} 词）"):
-        pool_table = pd.DataFrame({"词语": valid_pool})
+    with st.expander(tr(f"查看当前词语池（{len(valid_pool):,} 词）", f"View word list ({len(valid_pool):,})")):
+        pool_table = pd.DataFrame({tr("词语", "Word"): valid_pool})
+        if show_english:
+            pool_table[tr("英文释义", "English meaning")] = [
+                english_meanings.get(word, "") for word in valid_pool
+            ]
         st.dataframe(pool_table, hide_index=True, height=280)
         st.download_button(
-            "下载词语池 CSV",
+            tr("下载词语池 CSV", "Download word list (CSV)"),
             pool_table.to_csv(index=False).encode("utf-8-sig"),
-            file_name=f"认词练习_前{max_index}字.csv",
+            file_name=tr(f"认词练习_前{max_index}字.csv", f"word-practice-first-{max_index}.csv"),
             mime="text/csv",
         )
 
@@ -233,18 +247,18 @@ if word_mode and valid_pool:
 col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    if st.button("▶️ 开始显示", disabled=st.session_state.is_running or not valid_pool):
+    if st.button(tr("▶️ 开始显示", "▶️ Start"), key="start_practice", disabled=st.session_state.is_running or not valid_pool):
         st.session_state.start_time = time.time()
         st.session_state.is_running = True
         st.rerun()
 
 with col2:
-    if st.button("⏸️ 暂停", disabled=not st.session_state.is_running):
+    if st.button(tr("⏸️ 暂停", "⏸️ Pause"), key="pause_practice", disabled=not st.session_state.is_running):
         st.session_state.is_running = False
         st.session_state.start_time = None
 
 with col3:
-    if st.button("🔄 手动刷新", disabled=not valid_pool):
+    if st.button(tr("🔄 手动刷新", "🔄 Next"), key="next_practice", disabled=not valid_pool):
         st.session_state.current_text = random.choice(valid_pool)
 
 def restart_display_timer():
@@ -254,7 +268,7 @@ def restart_display_timer():
 
 with col4:
     st.button(
-        "🔊 朗读",
+        tr("🔊 朗读", "🔊 Pronounce"),
         key="speak_current",
         disabled=not st.session_state.current_text,
         on_click=restart_display_timer,
@@ -278,24 +292,24 @@ components.html(
 
         const synth = app.speechSynthesis;
         if (!synth) {
-            status.textContent = "当前浏览器不支持朗读";
+            status.textContent = status.dataset.unsupported;
             return;
         }
 
-        status.textContent = "准备朗读…";
+        status.textContent = status.dataset.preparing;
         if (synth.speaking || synth.pending) synth.cancel();
         const utterance = new app.SpeechSynthesisUtterance(text);
         currentUtterance = utterance;
         utterance.lang = "zh-CN";
         utterance.rate = 0.5;
         utterance.onstart = () => {
-            if (currentUtterance === utterance) status.textContent = "正在朗读…";
+            if (currentUtterance === utterance) status.textContent = status.dataset.playing;
         };
         utterance.onend = () => {
-            if (currentUtterance === utterance) status.textContent = "朗读完成";
+            if (currentUtterance === utterance) status.textContent = status.dataset.finished;
         };
         utterance.onerror = () => {
-            if (currentUtterance === utterance) status.textContent = "朗读失败，请重试";
+            if (currentUtterance === utterance) status.textContent = status.dataset.failed;
         };
         synth.speak(utterance);
     }
@@ -354,27 +368,44 @@ else:
 # 显示当前文字
 with display_container:
     if st.session_state.current_text:
+        meaning = english_meanings.get(st.session_state.current_text, "") if show_english else ""
+        hint = (
+            f'<p id="english-meaning" lang="en" style="font-size: clamp(15px, 3vw, 20px); '
+            f'line-height: 1.3; text-align: center; margin: 0; max-width: 38ch; '
+            f'padding: 0 16px; color: #445168;">{escape(meaning)}</p>'
+            if meaning else ""
+        )
         # 创建居中的大字显示
         st.markdown(
             f"""
             <div style="
                 display: flex;
+                flex-direction: column;
                 justify-content: center;
                 align-items: center;
                 position: relative;
-                height: 300px;
+                min-height: 300px;
+                padding: 12px 0 32px;
+                box-sizing: border-box;
                 background-color: #f0f2f6;
                 border-radius: 10px;
                 margin: 20px 0;
             ">
                 <p id="current-practice-text" style="
-                    font-size: {_font_size}px;
+                    font-size: min({_font_size}px, {70 / max(1, _text_len):g}vw);
+                    line-height: 1.15;
                     font-weight: bold;
                     margin: 0;
                     color: #1f1f1f;
                     text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
                 ">{escape(st.session_state.current_text)}</p>
+                {hint}
                 <output id="pronunciation-status" role="status"
+                    data-unsupported="{tr('当前浏览器不支持朗读', 'Speech is unavailable in this browser')}"
+                    data-preparing="{tr('准备朗读…', 'Preparing audio…')}"
+                    data-playing="{tr('正在朗读…', 'Speaking…')}"
+                    data-finished="{tr('朗读完成', 'Pronunciation complete')}"
+                    data-failed="{tr('朗读失败，请重试', 'Playback failed. Try again.')}"
                     style="position: absolute; bottom: 10px; color: #555; font-size: 14px;"></output>
             </div>
             """,
@@ -383,7 +414,7 @@ with display_container:
 
     else:
         st.markdown(
-            """
+            f"""
             <div style="
                 display: flex;
                 justify-content: center;
@@ -394,7 +425,7 @@ with display_container:
                 margin: 20px 0;
                 border: 2px dashed #ccc;
             ">
-                <p style="font-size: 24px; color: #666; margin: 0;">点击"开始显示"按钮开始</p>
+                <p style="font-size: 24px; color: #666; margin: 0;">{tr('点击「开始显示」开始练习', 'Select Start to begin')}</p>
             </div>
             """,
             unsafe_allow_html=True
@@ -402,37 +433,33 @@ with display_container:
 
 # 状态指示器
 if st.session_state.is_running:
-    st.success("🟢 正在运行中...")
+    st.success(tr("🟢 正在运行", "🟢 Playing"))
     # 自动刷新
     time.sleep(0.1)
     st.rerun()
 else:
-    st.info("⏸️ 已暂停")
+    st.info(tr("⏸️ 已暂停", "⏸️ Paused"))
 
-# 添加说明
-with st.expander("使用说明"):
-    st.write("""
-    1. **认字**：输入起始和结束位置，从这个范围随机抽字。
-    2. **认词**：选择字表前 100 字、前 200 字等累计范围。词库中每个字都在这个范围内的词都会纳入练习。
-    3. **调整间隔**: 使用滑块设置每次显示的时间间隔
-    4. **开始显示**: 点击"开始显示"按钮开始自动随机显示
-    5. **暂停**: 点击"暂停"按钮停止自动显示
-    6. **手动刷新**: 点击"手动刷新"立即显示一个新的随机字符/词语
-    7. **🔊 朗读**: 点击"朗读"按钮或按下**空格键**朗读当前内容
-       - 朗读速度已调慢，便于学习
-       - 朗读后会重新开始计时（如果正在自动显示）
-
-    **注意**:
-    - 位置编号从1开始计算，程序会自动转换为正确的数组索引
-    - 词语库中的所有词语都只使用本表中的汉字组成，不会出现表外的字
-    - 语音功能需要浏览器支持，建议使用Chrome或Edge浏览器
-    - 按空格键可以快速朗读当前字符/词语
-    """)
+with st.expander(tr("使用说明", "How to practise")):
+    st.markdown(tr(
+        """
+        - **认字**：选择字表的起始和结束位置。
+        - **认词**：按字表前 100 字、前 200 字等范围练习。词中的每个字都必须在所选范围内，可选择在词下方显示英文释义。
+        - **开始显示**会按设定间隔随机抽取。点**手动刷新**可立即换一项。
+        - 点击**朗读**或按**空格键**可以重复听普通话发音。自动播放时，朗读会重新计时。
+        """,
+        """
+        - **Characters**: Choose the first and last positions in the chart.
+        - **Words**: Practise words made from the first 100, first 200, or more characters. You can show or hide the English meaning below each word.
+        - **Start** draws a random item at the chosen interval. **Next** draws one immediately.
+        - Select **Pronounce** or press **Space** to hear the Mandarin pronunciation again. This resets the timer during autoplay.
+        """,
+    ))
 
 # 显示完整的字符表格
 st.markdown("---")
-st.subheader("📋 完整字符表")
-st.write("以下是所有字符及其对应的位置编号，每行显示20个字符：")
+st.subheader(tr("📋 完整字符表", "📋 Character chart"))
+st.write(tr("每个汉字下方是它在字表中的位置。", "The number below each character shows its position."))
 
 if text_list:
     # 创建表格数据
@@ -484,8 +511,8 @@ if text_list:
 
     # 添加搜索功能
     st.markdown("---")
-    st.subheader("🔍 查找字符")
-    search_char = st.text_input("输入要查找的字符：", placeholder="例如：的")
+    st.subheader(tr("🔍 查找字符", "🔍 Find a character"))
+    search_char = st.text_input(tr("输入要查找的字符", "Character to find"), placeholder=tr("例如：的", "e.g. 的"), key="character_search")
 
     if search_char:
         positions = []
@@ -494,24 +521,27 @@ if text_list:
                 positions.append(i + 1)  # 位置编号从1开始
 
         if positions:
-            st.success(f"找到字符 '{search_char}' 在以下位置：{', '.join(map(str, positions))}")
+            position_list = ", ".join(map(str, positions))
+            st.success(tr(f"「{search_char}」的位置：{position_list}", f"“{search_char}” appears at: {position_list}"))
         else:
-            st.warning(f"未找到字符 '{search_char}'")
+            st.warning(tr(f"未找到「{search_char}」。", f"“{search_char}” was not found."))
 
         if all_words and len(search_char) == 1:
             related_words = [word for word in all_words if search_char in word]
             if related_words:
                 shown = related_words[:12]
-                more = f" 等共 {len(related_words)} 个" if len(related_words) > 12 else ""
-                st.write(f"📚 含有该字的词语举例：{'、'.join(shown)}{more}")
+                more = tr(f" 等共 {len(related_words):,} 个", f" ({len(related_words):,} total)") if len(related_words) > 12 else ""
+                examples = tr("、", ", ").join(shown)
+                st.write(tr(f"📚 词语举例：{examples}{more}", f"📚 Example words: {examples}{more}"))
 else:
-    st.error("没有字符数据可显示")
+    st.error(tr("没有字符可显示。", "No characters to display."))
 
 # 词语参考表：每个字对应的常用词语
 if all_words:
     st.markdown("---")
-    st.subheader("📚 词语参考表")
-    st.write(f"共收录 {len(all_words)} 个词语，全部仅由本表中的汉字组成。下表按字出现顺序列出每个字最常见的词语（最多8个）：")
+    st.subheader(tr("📚 词语参考表", "📚 Word reference"))
+    st.write(tr("按字表顺序列出每个字的常用词，最多 8 个。",
+                "Up to eight common words for each character, in chart order."))
 
     words_by_char = {}
     for word in all_words:
@@ -521,7 +551,16 @@ if all_words:
     rows = []
     for ch in ordered_unique_chars:
         sample = words_by_char.get(ch, [])[:8]
-        rows.append({"字": ch, "词语示例": "、".join(sample) if sample else "（暂无组词）"})
+        rows.append({
+            tr("字", "Character"): ch,
+            tr("词语示例", "Example words"): tr("、", ", ").join(sample) or tr("暂无组词", "No examples"),
+        })
 
     df_words = pd.DataFrame(rows)
-    st.dataframe(df_words, use_container_width=True, height=400)
+    st.dataframe(df_words, width="stretch", height=400)
+
+
+st.caption(tr(
+    "英文释义参考 [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict)，采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，并补充了短语译文。",
+    "English meanings are adapted from [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) with supplementary phrase translations.",
+))
