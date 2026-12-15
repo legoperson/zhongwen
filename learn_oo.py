@@ -272,6 +272,12 @@ components.html(
         currentUtterance = new app.SpeechSynthesisUtterance(text);
         currentUtterance.lang = "zh-CN";
         currentUtterance.rate = 0.5;
+        currentUtterance.onstart = () => console.info("朗读开始");
+        currentUtterance.onerror = (event) => {
+            if (event.error !== "canceled" && event.error !== "interrupted") {
+                console.warn("朗读失败", event.error);
+            }
+        };
         synth.speak(currentUtterance);
     }
 
@@ -470,8 +476,8 @@ if text_list:
         else:
             st.warning(f"未找到字符 '{search_char}'")
 
-        if words_data and len(search_char) == 1:
-            related_words = [w["word"] for w in words_data if search_char in w["word"]]
+        if all_words and len(search_char) == 1:
+            related_words = [word for word in all_words if search_char in word]
             if related_words:
                 shown = related_words[:12]
                 more = f" 等共 {len(related_words)} 个" if len(related_words) > 12 else ""
@@ -480,15 +486,15 @@ else:
     st.error("没有字符数据可显示")
 
 # 词语参考表：每个字对应的常用词语
-if words_data:
+if all_words:
     st.markdown("---")
     st.subheader("📚 词语参考表")
-    st.write(f"共收录 {len(words_data)} 个词语，全部仅由本表中的汉字组成。下表按字出现顺序列出每个字最常见的词语（最多8个）：")
+    st.write(f"共收录 {len(all_words)} 个词语，全部仅由本表中的汉字组成。下表按字出现顺序列出每个字最常见的词语（最多8个）：")
 
     words_by_char = {}
-    for w in words_data:
-        for ch in dict.fromkeys(w["word"]):  # 去重但保持顺序
-            words_by_char.setdefault(ch, []).append(w["word"])
+    for word in all_words:
+        for ch in dict.fromkeys(word):  # 去重但保持顺序
+            words_by_char.setdefault(ch, []).append(word)
 
     rows = []
     for ch in ordered_unique_chars:
