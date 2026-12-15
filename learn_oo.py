@@ -1,9 +1,8 @@
-import os
+from html import escape
 import json
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-import numpy as np
 import time
 import random
 
@@ -45,9 +44,50 @@ def load_words():
         st.warning(f"读取词语数据时出错: {e}")
         return []
 
+# 按现有字表编写的儿童练习词，按主题排列。
+PRACTICE_WORDS = """
+大人 人口 大小 多少 上下 上面 下面
+爸爸 妈妈 爷爷 奶奶 哥哥 姐姐 弟弟 妹妹 外婆 外公 宝宝 孩子 家人
+太阳 月亮 星星 白云 山水 田地 石头 树木 木头 花草 树叶 小草
+春天 夏天 秋天 冬天 春夏秋冬 四季 下雨 雨水 大风 下雪 雪花 雪人
+小鸡 小鸟 小鱼 小狗 小猫 白兔 小鸭 公鸡 大象 老虎 狮子 小猪 兔子 松鼠 青蛙
+小羊 山羊 小牛 小马 河马 狐狸 熊猫 猴子 动物 羽毛 尾巴
+红花 绿叶 蓝天 白雪
+同学 学生 学习 小学 书包 看书 写字 认字 文字 文具 尺子 笔盒 纸条
+桌子 椅子 门口 窗口 床上 屋里 门外 左右 左手 右手 手心 回家 开门 关门
+眼睛 耳朵 鼻子 嘴巴 眉毛 手指 拇指 脸上 身上 个子 力气
+起床 早上 早饭 中午 上午 下午 晚上 晚饭 睡觉 午睡 闹钟 一会儿
+今天 昨天 明天 这边 前面 后面 旁边 里面 外面 对面 远近
+吃饭 米饭 面条 肚子 鱼肉 羊肉 鸡肉 香甜 水果 西瓜 萝卜
+洗手 洗脸 游泳 跳高 唱歌 画画 游戏 打球
+朋友 好友 快乐 开心 高兴 笑脸 勇敢 小心 认真 聪明 可爱 漂亮
+你好 谢谢 再见 请坐 请问 对不起 帮忙 告诉 知道 听话 看见 听见
+汽车 火车 大船 小船 骑车 开车 走路 过河 河边 北京 公园
+花园 幼儿园 松树 柳树 竹子 玉米 桃花 荷花 菊花 梅花 蘑菇
+生日 礼物 照片 电话 电灯 冷水 热水 冰雪 帽子 纸包
+捉迷藏 钓鱼 拔萝卜 小白兔 大灰狼 做游戏 找朋友 堆雪人
+""".split()
+
+
+@st.cache_data
+def build_word_pools(characters, dictionary):
+    known_chars = set(characters)
+    common = dict.fromkeys(
+        word for word in PRACTICE_WORDS
+        if len(word) >= 2 and set(word) <= known_chars
+    )
+    complete = dict.fromkeys(
+        entry["word"] for entry in dictionary
+        if len(entry["word"]) >= 2 and set(entry["word"]) <= known_chars
+    )
+    complete.update(common)
+    return list(common), list(complete)
+
+
 # 加载数据
 text_list = load_data()
 words_data = load_words()
+practice_words, all_words = build_word_pools(text_list, words_data)
 
 if not text_list:
     st.stop()
@@ -77,8 +117,8 @@ if text_list:
 else:
     st.error("❌ 未能读取到任何字符")
 
-if words_data:
-    st.caption(f"📚 已加载 {len(words_data)} 个词语（全部仅由表中汉字组成）")
+if all_words:
+    st.caption(f"📚 常用练习词 {len(practice_words)} 个，全部词库 {len(all_words)} 个")
 
 # 初始化状态
 if 'current_text' not in st.session_state:
@@ -89,8 +129,6 @@ if 'is_running' not in st.session_state:
     st.session_state.is_running = False
 if 'interval' not in st.session_state:
     st.session_state.interval = 5.0
-if 'trigger_speech' not in st.session_state:
-    st.session_state.trigger_speech = False
 if 'display_mode' not in st.session_state:
     st.session_state.display_mode = "字"
 
@@ -99,10 +137,17 @@ mode_label = st.radio(
     "显示内容",
     ["🔤 单字", "📝 词语"],
     horizontal=True,
-    disabled=not words_data,
-    help=None if words_data else "未找到 words.json，暂时只能显示单字",
+    disabled=not all_words,
 )
 st.session_state.display_mode = "字" if mode_label == "🔤 单字" else "词"
+
+selected_words = all_words
+if st.session_state.display_mode == "词":
+    pool_label = st.radio("词语池", ["常用练习词", "全部词库"], horizontal=True)
+    if pool_label == "常用练习词":
+        selected_words = practice_words
+        st.caption("按站内《四五快读》字表选词，适合日常认读练习。")
+
 
 # 创建两列布局
 col1, col2 = st.columns(2)
@@ -139,21 +184,18 @@ if max_index > len(text_list):
     st.stop()
 
 
-def get_valid_pool(min_idx, max_idx, mode):
-    """根据当前模式和范围，返回可供随机抽取的字符或词语列表"""
-    if mode == "字":
-        return text_list[min_idx - 1:max_idx]
-    # 词语模式：词语中每个字的位置都必须落在所选范围内
-    return [
-        w["word"] for w in words_data
-        if all(min_idx <= p <= max_idx for p in w["positions"])
-    ]
+range_chars = text_list[min_index - 1:max_index]
+if st.session_state.display_mode == "字":
+    valid_pool = range_chars
+else:
+    # 有些字在字表中出现多次，范围内有任意一次就可以使用。
+    allowed_chars = set(range_chars)
+    valid_pool = [word for word in selected_words if set(word) <= allowed_chars]
 
-
-valid_pool = get_valid_pool(min_index, max_index, st.session_state.display_mode)
+if st.session_state.current_text not in valid_pool:
+    st.session_state.current_text = ""
 
 # 显示当前范围的预览
-unit = "字" if st.session_state.display_mode == "字" else "词"
 if st.session_state.display_mode == "字":
     st.info(f"将从第 {min_index} 个字到第 {max_index} 个字中随机选择显示 (共 {max_index - min_index + 1} 个字)")
 else:
@@ -167,6 +209,17 @@ if valid_pool:
     if len(valid_pool) > 5:
         preview_text += "..."
     st.write(f"预览: {preview_text}")
+
+if st.session_state.display_mode == "词" and valid_pool:
+    with st.expander(f"查看当前词语池（{len(valid_pool)} 词）"):
+        pool_table = pd.DataFrame({"词语": valid_pool})
+        st.dataframe(pool_table, hide_index=True, height=280)
+        st.download_button(
+            "下载词语池 CSV",
+            pool_table.to_csv(index=False).encode("utf-8-sig"),
+            file_name="词语池.csv",
+            mime="text/csv",
+        )
 
 # 控制按钮
 col1, col2, col3, col4 = st.columns(4)
@@ -186,13 +239,67 @@ with col3:
     if st.button("🔄 手动刷新", disabled=not valid_pool):
         st.session_state.current_text = random.choice(valid_pool)
 
+def restart_display_timer():
+    if st.session_state.is_running:
+        st.session_state.start_time = time.time()
+
+
 with col4:
-    if st.button("🔊 朗读", disabled=not st.session_state.current_text):
-        # 触发朗读并重新计时
-        st.session_state.trigger_speech = True
-        if st.session_state.is_running:
-            st.session_state.start_time = time.time()  # 重新计时
-        st.rerun()
+    st.button(
+        "🔊 朗读",
+        key="speak_current",
+        disabled=not st.session_state.current_text,
+        on_click=restart_display_timer,
+    )
+
+# 在浏览器原始点击事件里朗读，保留浏览器要求的用户交互。
+# 组件内容固定，自动刷新和重复朗读同一个字时无需重新加载脚本。
+components.html(
+    """
+    <script>
+    const app = window.parent;
+    const doc = app.document;
+    const events = new AbortController();
+    let currentUtterance;
+    const speakButton = ".st-key-speak_current button";
+
+    function speakCurrentText() {
+        const text = doc.getElementById("current-practice-text")?.textContent.trim();
+        if (!text || !app.speechSynthesis) return;
+
+        const synth = app.speechSynthesis;
+        if (synth.speaking || synth.pending) synth.cancel();
+        currentUtterance = new app.SpeechSynthesisUtterance(text);
+        currentUtterance.lang = "zh-CN";
+        currentUtterance.rate = 0.5;
+        synth.speak(currentUtterance);
+    }
+
+    doc.addEventListener("click", (event) => {
+        if (event.target.closest?.(speakButton)) speakCurrentText();
+    }, {capture: true, signal: events.signal});
+
+    doc.addEventListener("keydown", (event) => {
+        if (event.code !== "Space" || event.defaultPrevented || event.repeat ||
+            event.altKey || event.ctrlKey || event.metaKey ||
+            event.target.closest?.(
+                "input, textarea, select, button, summary, a, [contenteditable], " +
+                "[role=button], [role=slider], [role=grid], [role=combobox], [role=radio], [role=switch]"
+            )) return;
+
+        const button = doc.querySelector(speakButton);
+        if (!button || button.disabled) return;
+        event.preventDefault();
+
+        // 保持可信的键盘交互，并复用按钮回调重置计时。
+        button.click();
+    }, {signal: events.signal});
+
+    window.addEventListener("pagehide", () => events.abort(), {once: true});
+    </script>
+    """,
+    height=0,
+)
 
 # 显示区域
 display_container = st.container()
@@ -205,8 +312,6 @@ if st.session_state.is_running and st.session_state.start_time is not None:
     if elapsed_time >= st.session_state.interval:
         if valid_pool:
             st.session_state.current_text = random.choice(valid_pool)
-        else:
-            st.session_state.current_text = "范围无效"
 
         st.session_state.start_time = current_time
 
@@ -236,88 +341,17 @@ with display_container:
                 border-radius: 10px;
                 margin: 20px 0;
             ">
-                <p style="
+                <p id="current-practice-text" style="
                     font-size: {_font_size}px;
                     font-weight: bold;
                     margin: 0;
                     color: #1f1f1f;
                     text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
-                ">{st.session_state.current_text}</p>
+                ">{escape(st.session_state.current_text)}</p>
             </div>
             """,
             unsafe_allow_html=True
         )
-
-        # 添加语音合成功能
-        if st.session_state.trigger_speech:
-            # 使用组件方式触发语音
-            speech_html = f"""
-            <div id="speech-container">
-                <script>
-                function speakText() {{
-                    if ('speechSynthesis' in window) {{
-                        // 确保先停止当前语音
-                        window.speechSynthesis.cancel();
-
-                        setTimeout(() => {{
-                            const utterance = new SpeechSynthesisUtterance('{st.session_state.current_text}');
-                            utterance.lang = 'zh-CN';
-                            utterance.rate = 0.5;
-                            utterance.pitch = 1.0;
-                            utterance.volume = 1.0;
-
-                            // 添加事件监听
-                            utterance.onstart = function() {{
-                                console.log('开始朗读: {st.session_state.current_text}');
-                            }};
-
-                            utterance.onend = function() {{
-                                console.log('朗读完成');
-                            }};
-
-                            utterance.onerror = function(event) {{
-                                console.log('朗读错误:', event.error);
-                            }};
-
-                            window.speechSynthesis.speak(utterance);
-                        }}, 100);
-                    }} else {{
-                        alert('您的浏览器不支持语音合成功能，请使用Chrome、Edge或Safari浏览器');
-                    }}
-                }}
-
-                // 立即执行
-                speakText();
-                </script>
-            </div>
-            """
-            components.html(speech_html, height=0)
-            st.session_state.trigger_speech = False
-
-        # 添加键盘事件监听 - 使用独立的HTML组件
-        keyboard_html = f"""
-        <script>
-        document.addEventListener('keydown', function(event) {{
-            if (event.code === 'Space') {{
-                event.preventDefault();
-
-                // 直接触发语音合成
-                if ('speechSynthesis' in window) {{
-                    window.speechSynthesis.cancel();
-                    setTimeout(() => {{
-                        const utterance = new SpeechSynthesisUtterance('{st.session_state.current_text}');
-                        utterance.lang = 'zh-CN';
-                        utterance.rate = 0.5;
-                        utterance.pitch = 1.0;
-                        utterance.volume = 1.0;
-                        window.speechSynthesis.speak(utterance);
-                    }}, 100);
-                }}
-            }}
-        }});
-        </script>
-        """
-        components.html(keyboard_html, height=0)
 
     else:
         st.markdown(
@@ -351,7 +385,7 @@ else:
 with st.expander("使用说明"):
     st.write("""
     1. **显示内容**: 选择"🔤 单字"随机显示单个汉字，或"📝 词语"随机显示由已学汉字组成的词语
-    2. **设置范围**: 输入你想要显示的字符范围（从第几个到第几个）；词语模式下，只会显示词语中每个字都落在该范围内的词
+    2. **设置范围**: 输入你想要显示的字符范围（从第几个到第几个）；词语模式下可以选择常用练习词或全部词库，词语中的每个字都必须出现在所选范围内
     3. **调整间隔**: 使用滑块设置每次显示的时间间隔
     4. **开始显示**: 点击"开始显示"按钮开始自动随机显示
     5. **暂停**: 点击"暂停"按钮停止自动显示
