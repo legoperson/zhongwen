@@ -30,7 +30,10 @@
           <label><span data-text="to">结束位置</span><input id="to" type="number" min="1" step="1" value="100"></label>
         </div>
         <div id="word-controls" hidden>
-          <label><span data-text="wordRange">认词范围</span><select id="word-range"></select></label>
+          <div class="range">
+            <label><span data-text="wordFrom">起始字</span><select id="word-from"></select></label>
+            <label><span data-text="wordTo">结束字</span><select id="word-to"></select></label>
+          </div>
           <label class="checkbox"><input id="meanings" type="checkbox" checked><span data-text="meanings">显示英文释义</span></label>
         </div>
         <label class="interval">
@@ -86,7 +89,7 @@
       <details>
         <summary data-text="help">使用说明</summary>
         <div class="details-body help">
-          <p data-text="howRange">认字可自选起止位置。认词从字表第 1 字开始累计，每个词只使用该范围内的字。</p>
+          <p data-text="howRange">认字可自选起止位置。认词按每 100 字分档，可选一个档或连续多档。每个词里的字都必须在所选范围内。</p>
           <p data-text="howPlay">点击「开始」按设定间隔随机练习，点击「下一张」可立即换一项。</p>
           <p data-text="howSpeech">点击「朗读」或按空格键听普通话发音。</p>
         </div>

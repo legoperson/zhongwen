@@ -2,18 +2,18 @@ const copy = {
   zh: {
     title: "汉字练习", loading: "正在载入字表和词库…", loadError: "字表载入失败，请刷新页面重试。",
     practice: "练习", characters: "认字", words: "认词", from: "起始位置", to: "结束位置",
-    wordRange: "认词范围", meanings: "显示英文释义", interval: "换字间隔（秒）",
+    wordFrom: "起始字", wordTo: "结束字", meanings: "显示英文释义", interval: "换字间隔（秒）",
     card: "练习卡", prompt: "点击「开始」或「下一张」", play: "开始", pause: "暂停",
     next: "下一张", pronounce: "朗读", playing: "自动练习中", paused: "已暂停",
     invalid: "请输入有效的起止位置。", characterCount: (n) => `当前范围共 ${n} 个字。`,
-    wordCount: (n) => `当前范围共 ${n} 个词。`, noWords: "这一档没有可练习的词。",
-    first: (n) => `前 ${n} 字`, all: (n) => `全部 ${n} 字`, list: (n) => `查看词语池（${n} 词）`,
+    wordCount: (from, to, n) => `第 ${from}–${to} 字，共 ${n} 个词。`,
+    position: (n) => `第 ${n} 字`, list: (n) => `查看词语池（${n} 词）`,
     findWord: "搜索词语", download: "下载 CSV", word: "词语", meaning: "英文释义",
     previousPage: "上一页", nextPage: "下一页", page: (n, total) => `第 ${n} / ${total} 页`,
     noMatches: "找不到符合条件的词。", reference: "查字和组词", findCharacter: "输入一个汉字",
     positions: (positions) => `字表位置 ${positions}`, noCharacter: "字表中没有这个字。",
     exampleWords: "词语示例", chart: "完整字表", help: "使用说明",
-    howRange: "认字可自选起止位置。认词从字表第 1 字开始累计，每个词只使用该范围内的字。",
+    howRange: "认字可自选起止位置。认词按每 100 字分档，可选一个档或连续多档。每个词里的字都必须在所选范围内。",
     howPlay: "点击「开始」按设定间隔随机练习，点击「下一张」可立即换一项。",
     howSpeech: "点击「朗读」或按空格键听普通话发音。", credit: "英文释义参考",
     speechPreparing: "准备朗读…", speechPlaying: "正在朗读…", speechDone: "朗读完成",
@@ -23,18 +23,18 @@ const copy = {
     title: "Chinese Reading Practice", loading: "Loading the character and word lists…",
     loadError: "Could not load practice data. Refresh to retry.",
     practice: "Practice", characters: "Characters", words: "Words", from: "First position", to: "Last position",
-    wordRange: "Word practice range", meanings: "Show English meanings", interval: "Display interval (seconds)",
+    wordFrom: "First character", wordTo: "Last character", meanings: "Show English meanings", interval: "Display interval (seconds)",
     card: "Practice card", prompt: "Select Start or Next to begin", play: "Start", pause: "Pause",
     next: "Next", pronounce: "Pronounce", playing: "Autoplay on", paused: "Paused",
     invalid: "Enter a valid first and last position.", characterCount: (n) => `${n} characters in this range.`,
-    wordCount: (n) => `${n} words in this range.`, noWords: "No words match this range.",
-    first: (n) => `First ${n} characters`, all: (n) => `All ${n} characters`, list: (n) => `View word list (${n})`,
+    wordCount: (from, to, n) => `Characters ${from}–${to} · ${n} words.`,
+    position: (n) => String(n), list: (n) => `View word list (${n})`,
     findWord: "Search words", download: "Download CSV", word: "Word", meaning: "English meaning",
     previousPage: "Previous", nextPage: "Next page", page: (n, total) => `Page ${n} of ${total}`,
     noMatches: "No matching words.", reference: "Find a character", findCharacter: "Enter a Chinese character",
     positions: (positions) => `Chart positions ${positions}`, noCharacter: "This character is not in the chart.",
     exampleWords: "Example words", chart: "Full character chart", help: "How to practise",
-    howRange: "Choose a start and end for characters. Word ranges count from position 1 and include words made entirely from that range.",
+    howRange: "Choose a start and end for characters. For words, choose one 100-character block or several in a row. Each word uses only characters from the selected range.",
     howPlay: "Start draws random cards at the chosen interval. Next draws one immediately.",
     howSpeech: "Select Pronounce or press Space to hear the Mandarin pronunciation.", credit: "English glosses adapted from",
     speechPreparing: "Preparing audio…", speechPlaying: "Speaking…", speechDone: "Pronunciation complete",
@@ -44,7 +44,7 @@ const copy = {
 
 const byId = (id) => document.getElementById(id);
 const elements = Object.fromEntries([
-  "practice", "load-status", "character-controls", "word-controls", "from", "to", "word-range", "meanings",
+  "practice", "load-status", "character-controls", "word-controls", "from", "to", "word-from", "word-to", "meanings",
   "interval", "seconds", "range-note", "card-prompt", "practice-text", "definition", "speech-status",
   "play", "pause", "next", "pronounce", "playback-status", "word-list", "word-list-title",
   "find-word", "download", "word-rows", "meaning-heading", "previous-page", "next-page", "list-page",
@@ -83,9 +83,8 @@ function updateLabels() {
     button.setAttribute("aria-pressed", String(button.dataset.language === language));
   }
   elements["load-status"].textContent = locale()[loadStatus];
-  for (const option of elements["word-range"].options) {
-    const limit = Number(option.value);
-    option.textContent = limit === characters.length ? locale().all(limit) : locale().first(limit);
+  for (const select of [elements["word-from"], elements["word-to"]]) {
+    for (const option of select.options) option.textContent = locale().position(Number(option.value));
   }
 }
 
@@ -163,11 +162,20 @@ function pronounce() {
   schedule();
 }
 
+function updateWordEnds() {
+  const first = Number(elements["word-from"].value);
+  const last = Number(elements["word-to"].value);
+  const ends = tiers.filter((end) => end >= first);
+  const options = ends.map((end) => new Option(locale().position(end), end));
+  elements["word-to"].replaceChildren(...options);
+  elements["word-to"].value = ends.includes(last) ? last : ends[0];
+}
+
 function rangeNote() {
   const note = elements["range-note"];
   note.dataset.error = String(!pool.length && !isWordMode());
   note.textContent = isWordMode()
-    ? (pool.length ? locale().wordCount(format(pool.length)) : locale().noWords)
+    ? locale().wordCount(elements["word-from"].value, elements["word-to"].value, format(pool.length))
     : (pool.length ? locale().characterCount(format(pool.length)) : locale().invalid);
   elements["word-list-title"].textContent = locale().list(format(pool.length));
 }
@@ -176,8 +184,9 @@ function updatePool() {
   const from = elements.from.valueAsNumber;
   const to = elements.to.valueAsNumber;
   if (isWordMode()) {
-    const limit = Number(elements["word-range"].value);
-    const allowed = new Set(characters.slice(0, limit));
+    const first = Number(elements["word-from"].value);
+    const last = Number(elements["word-to"].value);
+    const allowed = new Set(characters.slice(first - 1, last));
     pool = [...definitions.keys()].filter((word) => [...word].every((character) => allowed.has(character)));
   } else {
     pool = Number.isInteger(from) && Number.isInteger(to) && from >= 1 && from <= to && to <= characters.length
@@ -237,7 +246,7 @@ function downloadList() {
   const file = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = file;
-  link.download = `word-practice-first-${elements["word-range"].value}.csv`;
+  link.download = `word-practice-${elements["word-from"].value}-${elements["word-to"].value}.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(file), 1000);
 }
@@ -283,7 +292,11 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     updatePool();
   });
 }
-for (const control of [elements.from, elements.to, elements["word-range"]]) {
+elements["word-from"].addEventListener("change", () => {
+  updateWordEnds();
+  updatePool();
+});
+for (const control of [elements.from, elements.to, elements["word-to"]]) {
   control.addEventListener("change", updatePool);
 }
 elements.meanings.addEventListener("change", () => { renderCard(); renderList(); });
@@ -325,7 +338,11 @@ try {
   definitions = new Map(data.words);
   tiers = Array.from({ length: Math.floor((characters.length - 1) / 100) }, (_, i) => (i + 1) * 100);
   tiers.push(characters.length);
-  for (const limit of tiers) elements["word-range"].append(new Option("", limit));
+  for (const [index] of tiers.entries()) {
+    const first = index * 100 + 1;
+    elements["word-from"].append(new Option(locale().position(first), first));
+  }
+  updateWordEnds();
   elements.from.max = characters.length;
   elements.to.max = characters.length;
   elements.to.value = Math.min(100, characters.length);
