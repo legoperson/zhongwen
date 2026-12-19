@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f4ed">
+  <title>汉字练习</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="title"><span class="seal" aria-hidden="true">字</span><h1 data-text="title">汉字练习</h1></div>
+      <div class="language" role="group" aria-label="语言 / Language">
+        <button type="button" data-language="zh" aria-pressed="true">中文</button>
+        <button type="button" data-language="en" aria-pressed="false">English</button>
+      </div>
+    </header>
+    <p id="load-status" role="status" data-text="loading">正在载入字表和词库…</p>
+    <div id="practice" hidden>
+      <section class="settings" aria-labelledby="practice-title">
+        <h2 id="practice-title" data-text="practice">练习</h2>
+        <div class="modes" role="group" aria-labelledby="practice-title">
+          <button type="button" data-mode="characters" data-text="characters" aria-pressed="true">认字</button>
+          <button type="button" data-mode="words" data-text="words" aria-pressed="false">认词</button>
+        </div>
+        <div id="character-controls" class="range">
+          <label><span data-text="from">起始位置</span><input id="from" type="number" min="1" step="1" value="1"></label>
+          <label><span data-text="to">结束位置</span><input id="to" type="number" min="1" step="1" value="100"></label>
+        </div>
+        <div id="word-controls" hidden>
+          <label><span data-text="wordRange">认词范围</span><select id="word-range"></select></label>
+          <label class="checkbox"><input id="meanings" type="checkbox" checked><span data-text="meanings">显示英文释义</span></label>
+        </div>
+        <label class="interval">
+          <span data-text="interval">换字间隔（秒）</span><output id="seconds" for="interval">5</output>
+          <input id="interval" type="range" min="1" max="10" value="5" step="0.5">
+        </label>
+        <p id="range-note" class="range-note" aria-live="polite"></p>
+      </section>
+      <section class="study" aria-label="练习卡" data-aria="card">
+        <div class="paper">
+          <p id="card-prompt" data-text="prompt">点击「开始」或「下一张」</p>
+          <p id="practice-text" lang="zh-Hans" hidden></p>
+          <p id="definition" lang="en" hidden></p>
+          <p id="speech-status" role="status"></p>
+        </div>
+        <div class="actions">
+          <button type="button" id="play" class="primary"><span aria-hidden="true">▶</span> <span data-text="play">开始</span></button>
+          <button type="button" id="pause" disabled><span aria-hidden="true">Ⅱ</span> <span data-text="pause">暂停</span></button>
+          <button type="button" id="next"><span aria-hidden="true">↻</span> <span data-text="next">下一张</span></button>
+          <button type="button" id="pronounce" disabled><span aria-hidden="true">◖))</span> <span data-text="pronounce">朗读</span></button>
+        </div>
+        <p id="playback-status" class="playback-status" role="status"></p>
+      </section>
+      <details id="word-list" hidden>
+        <summary id="word-list-title">查看词语池</summary>
+        <div class="details-body">
+          <div class="list-controls">
+            <label><span data-text="findWord">搜索词语</span><input id="find-word" type="search"></label>
+            <button type="button" id="download" data-text="download">下载 CSV</button>
+          </div>
+          <table id="word-table">
+            <thead><tr><th scope="col" data-text="word">词语</th><th scope="col" id="meaning-heading" data-text="meaning">英文释义</th></tr></thead>
+            <tbody id="word-rows"></tbody>
+          </table>
+          <div class="pagination">
+            <button type="button" id="previous-page" data-text="previousPage">上一页</button>
+            <span id="list-page" aria-live="polite"></span>
+            <button type="button" id="next-page" data-text="nextPage">下一页</button>
+          </div>
+        </div>
+      </details>
+      <details>
+        <summary data-text="reference">查字和组词</summary>
+        <div class="details-body">
+          <label><span data-text="findCharacter">输入一个汉字</span><input id="find-character" type="search" maxlength="2"></label>
+          <div id="character-result" aria-live="polite"></div>
+        </div>
+      </details>
+      <details id="chart">
+        <summary data-text="chart">完整字表</summary>
+        <ol id="chart-list" class="chart-list"></ol>
+      </details>
+      <details>
+        <summary data-text="help">使用说明</summary>
+        <div class="details-body help">
+          <p data-text="howRange">认字可自选起止位置。认词从字表第 1 字开始累计，每个词只使用该范围内的字。</p>
+          <p data-text="howPlay">点击「开始」按设定间隔随机练习，点击「下一张」可立即换一项。</p>
+          <p data-text="howSpeech">点击「朗读」或按空格键听普通话发音。</p>
+        </div>
+      </details>
+      <footer><span data-text="credit">英文释义参考</span> <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict">CC-CEDICT</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></footer>
+    </div>
+    <noscript>请启用 JavaScript / Please enable JavaScript.</noscript>
+  </main>
+</body>
+</html>
